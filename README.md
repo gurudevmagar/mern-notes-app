@@ -1,4 +1,4 @@
-## MERN Notes (Basic)
+# MERN Notes App
 
 A minimal MERN note-taking app with CRUD and a very simple UI (no build step, React via CDN).
 
