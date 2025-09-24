@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Notes</title>
+    <style>
+      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; margin: 0; padding: 16px; background:#f6f7f9; }
+      .container { max-width: 800px; margin: 0 auto; }
+      h1 { margin: 0 0 16px; font-size: 22px; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+      /* Auth card width and centering (no fixed aspect ratio) */
+      .auth { width: 100%; max-width: 420px; margin: 24px 0; display: flex; flex-direction: column; }
+      .row { display: flex; gap: 8px; }
+      input, textarea { width: 100%; padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; }
+      button { padding: 8px 12px; border: 1px solid #d1d5db; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }
+      button.primary { background: #111827; color: #fff; border-color: #111827; }
+      ul { list-style: none; padding: 0; margin: 0; }
+      li { margin: 0 0 8px; }
+      .muted { color: #6b7280; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="text/babel">
+      const { useEffect, useState } = React;
+
+      function App() {
+        const [notes, setNotes] = useState([]);
+        const [title, setTitle] = useState('');
+        const [content, setContent] = useState('');
+        const [editingId, setEditingId] = useState(null);
+        const [loading, setLoading] = useState(false);
+        const [token, setToken] = useState(localStorage.getItem('token') || '');
+        const [email, setEmail] = useState('');
+        const [password, setPassword] = useState('');
+        const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+        const [authMsg, setAuthMsg] = useState('');
+
+        const fetchNotes = async () => {
+          setLoading(true);
+          try {
+            const res = await axios.get('/api/notes', { headers: { Authorization: `Bearer ${token}` }});
+            setNotes(res.data);
+          } catch (e) {
+            // not logged in or failed
+          } finally {
+            setLoading(false);
+          }
+        };
+
+        useEffect(() => { if (token) fetchNotes(); }, [token]);
+
+        const resetForm = () => { setTitle(''); setContent(''); setEditingId(null); };
+
+        const createNote = async () => {
+          if (!title && !content) return;
+          const res = await axios.post('/api/notes', { title, content }, { headers: { Authorization: `Bearer ${token}` }});
+          setNotes([res.data, ...notes]);
+          resetForm();
+        };
+
+        const startEdit = (note) => {
+          setEditingId(note._id);
+          setTitle(note.title);
+          setContent(note.content);
+        };
+
+        const saveEdit = async () => {
+          const res = await axios.put(`/api/notes/${editingId}` , { title, content }, { headers: { Authorization: `Bearer ${token}` }});
+          setNotes(notes.map(n => n._id === editingId ? res.data : n));
+          resetForm();
+        };
+
+        const deleteNote = async (id) => {
+          await axios.delete(`/api/notes/${id}`, { headers: { Authorization: `Bearer ${token}` }});
+          setNotes(notes.filter(n => n._id !== id));
+          if (editingId === id) resetForm();
+        };
+
+        const doAuth = async (mode) => {
+          // client-side check to avoid unnecessary API calls
+          if (!/^\S+@gmail\.com$/i.test(email)) {
+            setAuthMsg('Email must end with @gmail.com');
+            setAuthMode('login');
+            return;
+          }
+          try {
+            const res = await axios.post(`/api/auth/${mode}`, { email, password });
+            localStorage.setItem('token', res.data.token);
+            setToken(res.data.token);
+            setEmail(''); setPassword('');
+            setAuthMsg('');
+          } catch (e) {
+            const status = e?.response?.status;
+            if (mode === 'login' && status === 401) {
+              setAuthMode('register');
+              setAuthMsg('No account found. Please register to continue.');
+            } else if (status === 409) {
+              setAuthMsg('Email already in use. Try logging in.');
+              setAuthMode('login');
+            } else {
+              setAuthMsg(e?.response?.data?.message || 'Authentication failed.');
+            }
+          }
+        };
+
+        const logout = () => {
+          localStorage.removeItem('token');
+          setToken('');
+          setNotes([]);
+        };
+
+        return (
+          <div className="container">
+            <h1>Notes</h1>
+            {!token ? (
+              <div className="card auth">
+                <div className="row" style={{ marginBottom: 8 }}>
+                  <input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                </div>
+                <div className="row" style={{ marginBottom: 8 }}>
+                  <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                </div>
+                {authMsg && <div className="muted" style={{ marginBottom: 8, color: '#b91c1c' }}>{authMsg}</div>}
+                <div className="row">
+                  <button className={authMode==='login' ? 'primary' : ''} onClick={() => { setAuthMode('login'); doAuth('login'); }}>Login</button>
+                  <button className={authMode==='register' ? 'primary' : ''} onClick={() => { setAuthMode('register'); doAuth('register'); }}>Register</button>
+                </div>
+              </div>
+            ) : (
+              <div className="row" style={{ marginBottom: 16, justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className="muted">Signed in</div>
+                <button onClick={logout}>Logout</button>
+              </div>
+            )}
+            {token && (
+            <div className="card" style={{ marginBottom: 16 }}>
+              <div className="row" style={{ marginBottom: 8 }}>
+                <input placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+              </div>
+              <div className="row" style={{ marginBottom: 8 }}>
+                <textarea rows="4" placeholder="Write a note..." value={content} onChange={(e) => setContent(e.target.value)} />
+              </div>
+              <div className="row">
+                {editingId ? (
+                  <>
+                    <button className="primary" onClick={saveEdit}>Save</button>
+                    <button onClick={resetForm}>Cancel</button>
+                  </>
+                ) : (
+                  <button className="primary" onClick={createNote}>Add</button>
+                )}
+              </div>
+            </div>
+            )}
+
+            {loading ? <div>Loading...</div> : (
+              <ul>
+                {notes.map(note => (
+                  <li key={note._id} className="card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong>{note.title || 'Untitled'}</strong>
+                      <div className="row" style={{ alignItems: 'center' }}>
+                        <button onClick={() => startEdit(note)}>Edit</button>
+                        <button onClick={() => deleteNote(note._id)}>Delete</button>
+                      </div>
+                    </div>
+                    <div className="muted" style={{ margin: '6px 0 8px' }}>
+                      {new Date(note.updatedAt).toLocaleString()}
+                    </div>
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{note.content}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+  </body>
+  </html>
+
+
